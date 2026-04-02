@@ -1,0 +1,53 @@
+version: '3.8'
+
+services:
+  db:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER: admin
+      POSTGRES_PASSWORD: password123
+      POSTGRES_DB: appointment_db
+    volumes:
+      - ./init:/docker-entrypoint-initdb.d
+      - postgres_data:/var/lib/postgresql/data # <--- Persistent data storage
+    ports:
+      - "5432:5432"
+
+  adminer:
+    image: adminer
+    restart: always
+    ports:
+      - "8080:8080"
+
+  rabbitmq:
+    image: rabbitmq:3-management-alpine
+    restart: always
+    ports:
+      - "5672:5672"   
+      - "15672:15672" 
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+
+  appointment-service:
+    build: ./services/appointment
+    ports:
+      - "3001:3001"
+    environment:
+      DB_URL: postgres://admin:password123@db:5432/appointment_db
+      RABBITMQ_URL: amqp://rabbitmq # <--- New communication way
+    depends_on:
+      - db
+      - rabbitmq # <--- Wait for the message broker
+
+  notification-service:
+    build: ./services/notification
+    # NO PORTS NEEDED HERE - It's a background worker
+    environment:
+      RABBITMQ_URL: amqp://rabbitmq
+    depends_on:
+      - rabbitmq
+    restart: on-failure # <--- Crucial: restarts the worker if RabbitMQ isn't ready yet
+
+volumes:
+  postgres_data: # <--- Defined at the bottom
+  rabbitmq_data:
